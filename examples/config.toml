@@ -1,0 +1,27 @@
+# Example configuration. All values are placeholders.
+
+[acme]
+email = "ops@example.test"
+# directory_url = "https://acme-v02.api.letsencrypt.org/directory"  # default
+endpoint = "https://dns01proxy.example.test/"   # base URL; /present and /cleanup are appended
+username = "shelly"
+# Password for the endpoint: file with one line. Defaults to
+# $CREDENTIALS_DIRECTORY/httpreq-password when run under systemd.
+# password_file = "/run/secrets/httpreq-password"
+# account_dir = "/var/lib/shelly-cert-push"                          # default: $STATE_DIRECTORY
+# propagation_timeout = "2m"
+# disable_propagation_check = false   # skip lego's own DNS check; the proxy is trusted to publish
+
+[renew]
+threshold = "720h"        # renew when less than 30 days remain
+chunk_size = 1024         # bytes per upload chunk (device limits are undocumented)
+enhanced_security = false # see README: cannot be undone on some devices
+
+[metrics]
+# textfile_path = "/var/lib/node_exporter/textfile/shelly_cert_push.prom"
+
+[[device]]
+name = "strip-1"
+address = "192.0.2.10"                 # host or host:port used for RPC and TLS probing
+hostnames = ["strip-1.home.example.test"]
+# password_file = "/run/secrets/shelly-strip-1"   # only if device authentication is enabled
