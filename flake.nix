@@ -16,25 +16,25 @@
       mkPackage =
         pkgs:
         pkgs.buildGoModule {
-          pname = "shelly-cert-push";
+          pname = "shelly-secure";
           version = "0.1.0";
           src = ./.;
           vendorHash = "sha256-0TmbgiFVmwoq7YQQVpDlrYKi2XPaSbV895kl+sWMRrY=";
           subPackages = [
-            "cmd/shelly-cert-push"
+            "cmd/shelly-secure"
             "internal/..."
           ];
           meta = {
             description = "Push ACME certificates to Shelly Gen2+ devices";
             license = pkgs.lib.licenses.mit;
-            mainProgram = "shelly-cert-push";
+            mainProgram = "shelly-secure";
           };
         };
     in
     {
       packages = forAll (pkgs: rec {
-        shelly-cert-push = mkPackage pkgs;
-        default = shelly-cert-push;
+        shelly-secure = mkPackage pkgs;
+        default = shelly-secure;
       });
 
       nixosModules.default = import ./nix/module.nix self;
@@ -55,7 +55,7 @@
         # Unit tests with the fake Shelly device plus a real ACME DNS-01 flow
         # against pebble (the package build runs `go test` with these set).
         default = (mkPackage pkgs).overrideAttrs (old: {
-          pname = "shelly-cert-push-tests";
+          pname = "shelly-secure-tests";
           nativeCheckInputs = (old.nativeCheckInputs or [ ]) ++ [ pkgs.pebble ];
           doCheck = true;
           preCheck = ''
@@ -77,7 +77,7 @@
                     fsType = "tmpfs";
                   };
                   system.stateVersion = "25.05";
-                  services.shelly-cert-push = {
+                  services.shelly-secure = {
                     enable = true;
                     httpreqPasswordFile = "/run/secrets/example";
                     settings = {
@@ -97,7 +97,7 @@
                   };
                 }
               ];
-            }).config.systemd.services.shelly-cert-push.serviceConfig.ExecStart
+            }).config.systemd.services.shelly-secure.serviceConfig.ExecStart
           )
         );
       });

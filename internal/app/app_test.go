@@ -25,10 +25,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/tioan/shelly-cert-push/internal/acme"
-	"github.com/tioan/shelly-cert-push/internal/certs"
-	"github.com/tioan/shelly-cert-push/internal/config"
-	"github.com/tioan/shelly-cert-push/internal/shelly"
+	"github.com/tioan/shelly-secure/internal/acme"
+	"github.com/tioan/shelly-secure/internal/certs"
+	"github.com/tioan/shelly-secure/internal/config"
+	"github.com/tioan/shelly-secure/internal/shelly"
 )
 
 // fakeShelly emulates the parts of a Gen2+ device we use. The HTTPS listener is
@@ -246,7 +246,7 @@ func TestRenewUploadsChunkedAndVerifies(t *testing.T) {
 		t.Fatalf("expected one reboot, got %d", f.rebooted)
 	}
 	m, _ := os.ReadFile(a.Cfg.Metrics.TextfilePath)
-	if !strings.Contains(string(m), `shelly_cert_push_last_run_success{device="d1"} 1`) {
+	if !strings.Contains(string(m), `shelly_secure_last_run_success{device="d1"} 1`) {
 		t.Fatalf("metrics: %s", m)
 	}
 	// Second run: cert is fresh, nothing to do.

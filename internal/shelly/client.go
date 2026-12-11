@@ -119,7 +119,7 @@ func (c *Client) Call(ctx context.Context, method string, params, out any) error
 }
 
 func (c *Client) call(ctx context.Context, method string, params, out any, auth map[string]any) error {
-	body, _ := json.Marshal(rpcReq{ID: 1, Src: "shelly-cert-push", Method: method, Params: params, Auth: auth})
+	body, _ := json.Marshal(rpcReq{ID: 1, Src: "shelly-secure", Method: method, Params: params, Auth: auth})
 	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, c.Scheme+"://"+c.Addr+"/rpc", bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := c.HTTP.Do(req)

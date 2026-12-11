@@ -1,8 +1,11 @@
-# shelly-cert-push
+# shelly-secure
 
-Shelly Gen2+ devices have no ACME client. `shelly-cert-push` obtains a
-certificate through an existing ACME DNS-01 helper and uploads it to the
-devices over their RPC API, renewing only when needed.
+Small tool to secure Shelly Gen2+ devices from the outside: it gets a real
+HTTPS certificate onto them and can switch on password authentication.
+
+The devices have no ACME client, so `shelly-secure` obtains a certificate
+through an existing ACME DNS-01 helper and uploads it over their RPC API,
+renewing only when needed.
 
 Status: **early (0.1)**. Tested against a fake device and a fake ACME server
 (pebble). Not yet verified on real hardware; see "Caveats".
@@ -26,9 +29,10 @@ Status: **early (0.1)**. Tested against a fake device and a fake ACME server
 ## Commands
 
 ```
-shelly-cert-push status -config FILE [-device NAME]
-shelly-cert-push renew  -config FILE [-device NAME] [-dry-run] [-force]
-shelly-cert-push remove -config FILE [-device NAME] [-dry-run]
+shelly-secure status -config FILE [-device NAME]
+shelly-secure renew  -config FILE [-device NAME] [-dry-run] [-force]
+shelly-secure remove -config FILE [-device NAME] [-dry-run]
+shelly-secure set-auth -config FILE [-device NAME] [-dry-run] [-force] [-disable]
 ```
 
 - `status` is read-only: firmware, expiry, fingerprint. Exit code is non-zero
@@ -36,13 +40,20 @@ shelly-cert-push remove -config FILE [-device NAME] [-dry-run]
 - `renew` as described above. `-force` renews even if not due.
 - `remove` sends `null` to certificate and key and reboots: the way back to
   plain HTTP. Try it on one device before relying on this tool.
+- `set-auth` enables authentication (user `admin`) with the password from the
+  device's `password_file`; only the SHA-256 digest secret is sent, never the
+  plain password. It refuses if authentication is already enabled unless
+  `-force`, verifies afterwards that anonymous access fails and the password
+  works, and `-disable` removes authentication again. Never run by the timer.
+  Lost passwords can only be recovered by a factory reset, and other clients
+  (e.g. Home Assistant) need the new password.
 - `-dry-run` changes nothing and never contacts the CA.
 
 See [`examples/config.toml`](examples/config.toml) for all options.
 Metrics (`metrics.textfile_path`) are written in Prometheus textfile format:
-`shelly_cert_push_not_after_timestamp_seconds`,
-`shelly_cert_push_last_success_timestamp_seconds`,
-`shelly_cert_push_last_run_success`, each labelled with `device`.
+`shelly_secure_not_after_timestamp_seconds`,
+`shelly_secure_last_success_timestamp_seconds`,
+`shelly_secure_last_run_success`, each labelled with `device`.
 
 ## Caveats
 
@@ -64,10 +75,10 @@ Metrics (`metrics.textfile_path`) are written in Prometheus textfile format:
 
 ```nix
 {
-  inputs.shelly-cert-push.url = "github:OWNER/shelly-cert-push";
+  inputs.shelly-secure.url = "github:OWNER/shelly-secure";
   # in a NixOS configuration:
-  imports = [ inputs.shelly-cert-push.nixosModules.default ];
-  services.shelly-cert-push = {
+  imports = [ inputs.shelly-secure.nixosModules.default ];
+  services.shelly-secure = {
     enable = true;
     httpreqPasswordFile = "/run/secrets/httpreq-password";  # loaded via LoadCredential
     settings = {
@@ -94,7 +105,7 @@ Layout:
 
 | Path | Contents |
 | --- | --- |
-| `cmd/shelly-cert-push` | CLI entry point |
+| `cmd/shelly-secure` | CLI entry point |
 | `internal/app` | status / renew / remove workflows (tests use a fake Shelly) |
 | `internal/shelly` | RPC client (digest auth, chunked PEM upload, config calls) |
 | `internal/certs` | probe the certificate a device serves |

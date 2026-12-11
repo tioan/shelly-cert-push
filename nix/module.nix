@@ -6,7 +6,7 @@ self:
   ...
 }:
 let
-  cfg = config.services.shelly-cert-push;
+  cfg = config.services.shelly-secure;
   toml = pkgs.formats.toml { };
   # Files the unit may read via LoadCredential; paths in `settings` can refer to
   # them as $CREDENTIALS_DIRECTORY/<name>.
@@ -16,17 +16,17 @@ let
   settings = lib.recursiveUpdate {
     acme.account_dir = "$STATE_DIRECTORY";
   } cfg.settings;
-  configFile = toml.generate "shelly-cert-push.toml" settings;
+  configFile = toml.generate "shelly-secure.toml" settings;
 in
 {
-  options.services.shelly-cert-push = {
+  options.services.shelly-secure = {
     enable = lib.mkEnableOption "renewal of ACME certificates on Shelly Gen2+ devices";
 
     package = lib.mkOption {
       type = lib.types.package;
       default = self.packages.${pkgs.stdenv.hostPlatform.system}.default;
-      defaultText = lib.literalExpression "shelly-cert-push flake package";
-      description = "The shelly-cert-push package to use.";
+      defaultText = lib.literalExpression "shelly-secure flake package";
+      description = "The shelly-secure package to use.";
     };
 
     settings = lib.mkOption {
@@ -83,7 +83,7 @@ in
   };
 
   config = lib.mkIf cfg.enable {
-    systemd.services.shelly-cert-push = {
+    systemd.services.shelly-secure = {
       description = "Renew certificates on Shelly devices";
       after = [ "network-online.target" ];
       wants = [ "network-online.target" ];
@@ -91,7 +91,7 @@ in
         Type = "oneshot";
         ExecStart = "${lib.getExe cfg.package} renew -config ${configFile}";
         DynamicUser = true;
-        StateDirectory = "shelly-cert-push";
+        StateDirectory = "shelly-secure";
         LoadCredential = credentials;
         SupplementaryGroups = cfg.supplementaryGroups;
         ReadWritePaths = lib.optional (cfg.metricsDirectory != null) cfg.metricsDirectory;
@@ -117,7 +117,7 @@ in
       };
     };
 
-    systemd.timers.shelly-cert-push = {
+    systemd.timers.shelly-secure = {
       wantedBy = [ "timers.target" ];
       timerConfig = {
         OnCalendar = cfg.interval;
