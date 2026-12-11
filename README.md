@@ -12,7 +12,7 @@ server (pebble), and the NixOS module has a VM test. `status`, `renew` and
 `remove` have been used on a real Shelly Power Strip 4 Gen4 (firmware 2.2.0)
 with Let's Encrypt, including renewal through the NixOS timer, and `set-auth`
 (enable, verify, disable) has been run on the same device. `enhanced_security`
-has only been tested against the fake device so far; see "Caveats".
+has been enabled once on the same device; see "Caveats".
 
 ## How it works
 
@@ -68,6 +68,12 @@ Metrics (`metrics.textfile_path`) are written in Prometheus textfile format:
   shipped with firmware older than 2.0.0 the vendor documents that this can
   only be reverted by a factory reset. It is off by default; leave it off
   unless you are sure.
+- With `enhanced_security` on (firmware 2.2.0, tested), port 80 answers
+  `307` with `Location: https://<Host header>/`: the redirect follows the name
+  the client used, so a client that reaches the device by IP is sent to
+  `https://<ip>/`, which does not match the certificate. Use the certificate's
+  name. Home Assistant's Shelly integration stayed connected through the change
+  in this one test.
 - A certificate/key pair that does not match makes the device silently skip the
   HTTPS listener and keep serving HTTP. The tool detects this by verifying the
   fingerprint after reboot and fails; `remove` restores a clean state.

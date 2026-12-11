@@ -252,14 +252,18 @@ func (a *App) checkRedirect(ctx context.Context, d config.Device) error {
 		host = d.Address
 	}
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+host+"/", nil)
+	// The device builds the Location header from the Host header, so ask with
+	// the certificate's name: a redirect to a bare IP would not match the certificate.
+	req.Host = d.Hostnames[0]
 	cl := &http.Client{Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	resp, err := cl.Do(req)
 	if err != nil {
 		return fmt.Errorf("port 80 check: %w", err)
 	}
 	resp.Body.Close()
-	if loc := resp.Header.Get("Location"); !strings.HasPrefix(loc, "https://") {
-		return fmt.Errorf("port 80 does not redirect to https (status %d, Location %q)", resp.StatusCode, loc)
+	want := "https://" + d.Hostnames[0]
+	if loc := resp.Header.Get("Location"); !strings.HasPrefix(loc, want) {
+		return fmt.Errorf("port 80 does not redirect to %s (status %d, Location %q)", want, resp.StatusCode, loc)
 	}
 	return nil
 }
