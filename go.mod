@@ -1,4 +1,4 @@
-module github.com/tioan/shelly-secure
+module github.com/tioan/shelly-cert-push
 
 go 1.27.4
 

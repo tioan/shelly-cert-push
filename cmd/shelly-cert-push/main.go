@@ -1,4 +1,4 @@
-// Command shelly-secure obtains ACME certificates via DNS-01 (httpreq) and
+// Command shelly-cert-push obtains ACME certificates via DNS-01 (httpreq) and
 // pushes them to Shelly Gen2+ devices.
 package main
 
@@ -11,12 +11,12 @@ import (
 	"os/signal"
 	"time"
 
-	"github.com/tioan/shelly-secure/internal/acme"
-	"github.com/tioan/shelly-secure/internal/app"
-	"github.com/tioan/shelly-secure/internal/config"
+	"github.com/tioan/shelly-cert-push/internal/acme"
+	"github.com/tioan/shelly-cert-push/internal/app"
+	"github.com/tioan/shelly-cert-push/internal/config"
 )
 
-const usage = `usage: shelly-secure <status|renew|remove|set-auth> -config FILE [-device NAME] [-dry-run] [-force]
+const usage = `usage: shelly-cert-push <status|renew|remove|set-auth> -config FILE [-device NAME] [-dry-run] [-force]
 
   status   read-only: firmware, certificate expiry and fingerprint per device
   renew    obtain and push a certificate to devices below the renewal threshold

@@ -15,11 +15,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/tioan/shelly-secure/internal/acme"
-	"github.com/tioan/shelly-secure/internal/certs"
-	"github.com/tioan/shelly-secure/internal/config"
-	"github.com/tioan/shelly-secure/internal/metrics"
-	"github.com/tioan/shelly-secure/internal/shelly"
+	"github.com/tioan/shelly-cert-push/internal/acme"
+	"github.com/tioan/shelly-cert-push/internal/certs"
+	"github.com/tioan/shelly-cert-push/internal/config"
+	"github.com/tioan/shelly-cert-push/internal/metrics"
+	"github.com/tioan/shelly-cert-push/internal/shelly"
 )
 
 // Issuer abstracts certificate issuance (replaced in tests).

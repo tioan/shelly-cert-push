@@ -27,9 +27,9 @@ func Write(path string, s []Sample) error {
 			fmt.Fprintf(&b, "%s{device=%q} %d\n", name, x.Device, v(x))
 		}
 	}
-	emit("shelly_secure_not_after_timestamp_seconds", "Expiry of the certificate served by the device.", func(x Sample) int64 { return x.NotAfter })
-	emit("shelly_secure_last_success_timestamp_seconds", "Time of the last successful run for the device.", func(x Sample) int64 { return x.LastSuccess })
-	emit("shelly_secure_last_run_success", "1 if the latest run succeeded, else 0.", func(x Sample) int64 {
+	emit("shelly_cert_push_not_after_timestamp_seconds", "Expiry of the certificate served by the device.", func(x Sample) int64 { return x.NotAfter })
+	emit("shelly_cert_push_last_success_timestamp_seconds", "Time of the last successful run for the device.", func(x Sample) int64 { return x.LastSuccess })
+	emit("shelly_cert_push_last_run_success", "1 if the latest run succeeded, else 0.", func(x Sample) int64 {
 		if x.OK {
 			return 1
 		}
@@ -60,12 +60,12 @@ func Read(path string) map[string]int64 {
 		return out
 	}
 	for _, l := range strings.Split(string(b), "\n") {
-		if !strings.HasPrefix(l, "shelly_secure_last_success_timestamp_seconds{device=") {
+		if !strings.HasPrefix(l, "shelly_cert_push_last_success_timestamp_seconds{device=") {
 			continue
 		}
 		var dev string
 		var v int64
-		rest := strings.TrimPrefix(l, "shelly_secure_last_success_timestamp_seconds{device=")
+		rest := strings.TrimPrefix(l, "shelly_cert_push_last_success_timestamp_seconds{device=")
 		if i := strings.Index(rest, "} "); i > 0 {
 			dev = strings.Trim(rest[:i], `"`)
 			fmt.Sscanf(rest[i+2:], "%d", &v)

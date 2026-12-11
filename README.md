@@ -1,9 +1,9 @@
-# shelly-secure
+# shelly-cert-push
 
-Small tool to secure Shelly Gen2+ devices from the outside: it gets a real
-HTTPS certificate onto them and can switch on password authentication.
+Small tool to get a real HTTPS certificate onto Shelly Gen2+ devices. As a
+side job it can also switch on their password authentication (`set-auth`).
 
-The devices have no ACME client, so `shelly-secure` obtains a certificate
+The devices have no ACME client, so `shelly-cert-push` obtains a certificate
 through an existing ACME DNS-01 helper and uploads it over their RPC API,
 renewing only when needed.
 
@@ -29,10 +29,10 @@ Status: **early (0.1)**. Tested against a fake device and a fake ACME server
 ## Commands
 
 ```
-shelly-secure status -config FILE [-device NAME]
-shelly-secure renew  -config FILE [-device NAME] [-dry-run] [-force]
-shelly-secure remove -config FILE [-device NAME] [-dry-run]
-shelly-secure set-auth -config FILE [-device NAME] [-dry-run] [-force] [-disable]
+shelly-cert-push status -config FILE [-device NAME]
+shelly-cert-push renew  -config FILE [-device NAME] [-dry-run] [-force]
+shelly-cert-push remove -config FILE [-device NAME] [-dry-run]
+shelly-cert-push set-auth -config FILE [-device NAME] [-dry-run] [-force] [-disable]
 ```
 
 - `status` is read-only: firmware, expiry, fingerprint. Exit code is non-zero
@@ -51,9 +51,9 @@ shelly-secure set-auth -config FILE [-device NAME] [-dry-run] [-force] [-disable
 
 See [`examples/config.toml`](examples/config.toml) for all options.
 Metrics (`metrics.textfile_path`) are written in Prometheus textfile format:
-`shelly_secure_not_after_timestamp_seconds`,
-`shelly_secure_last_success_timestamp_seconds`,
-`shelly_secure_last_run_success`, each labelled with `device`.
+`shelly_cert_push_not_after_timestamp_seconds`,
+`shelly_cert_push_last_success_timestamp_seconds`,
+`shelly_cert_push_last_run_success`, each labelled with `device`.
 
 ## Caveats
 
@@ -75,10 +75,10 @@ Metrics (`metrics.textfile_path`) are written in Prometheus textfile format:
 
 ```nix
 {
-  inputs.shelly-secure.url = "github:OWNER/shelly-secure";
+  inputs.shelly-cert-push.url = "github:OWNER/shelly-cert-push";
   # in a NixOS configuration:
-  imports = [ inputs.shelly-secure.nixosModules.default ];
-  services.shelly-secure = {
+  imports = [ inputs.shelly-cert-push.nixosModules.default ];
+  services.shelly-cert-push = {
     enable = true;
     httpreqPasswordFile = "/run/secrets/httpreq-password";  # loaded via LoadCredential
     settings = {
@@ -105,7 +105,7 @@ Layout:
 
 | Path | Contents |
 | --- | --- |
-| `cmd/shelly-secure` | CLI entry point |
+| `cmd/shelly-cert-push` | CLI entry point |
 | `internal/app` | status / renew / remove workflows (tests use a fake Shelly) |
 | `internal/shelly` | RPC client (digest auth, chunked PEM upload, config calls) |
 | `internal/certs` | probe the certificate a device serves |
