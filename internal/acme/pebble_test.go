@@ -111,6 +111,7 @@ func TestObtainAgainstPebble(t *testing.T) {
 	iss := New(Options{
 		Email: "test@example.test", DirectoryURL: "https://127.0.0.1:14000/dir", StateDir: filepath.Join(dir, "state"),
 		Endpoint: proxy.URL, Username: "acct", Password: "secret", DisablePropagationCheck: true, RootCAs: pool,
+		Resolvers: []string{"127.0.0.1:8053"}, // pebble-challtestsrv; no outside DNS in sandboxes
 	})
 	res, err := iss.Obtain(context.Background(), []string{"dev.example.test"})
 	if err != nil {
