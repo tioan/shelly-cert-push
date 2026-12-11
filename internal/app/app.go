@@ -350,3 +350,92 @@ func leafOf(chain string) (*x509.Certificate, error) {
 }
 
 func fp(c *x509.Certificate) string { s := sha256.Sum256(c.Raw); return hex.EncodeToString(s[:]) }
+
+// SetAuth enables (or with disable, removes) RPC/web authentication on a
+// device. The password comes from the device's password_file. It refuses to
+// touch a device that already has authentication enabled unless force is set,
+// because a wrong change can lock out other clients (Home Assistant, apps)
+// and only a factory reset recovers a device whose password is lost.
+func (a *App) SetAuth(ctx context.Context, only string, dry, force, disable bool) error {
+	devs := a.selected(only)
+	if len(devs) == 0 {
+		return fmt.Errorf("no such device %q", only)
+	}
+	var failed []string
+	for _, d := range devs {
+		if err := a.setAuthOne(ctx, d, dry, force, disable); err != nil {
+			a.logf("%s: ERROR %v", d.Name, err)
+			failed = append(failed, d.Name)
+		}
+	}
+	if len(failed) > 0 {
+		return fmt.Errorf("failed: %s", strings.Join(failed, ", "))
+	}
+	return nil
+}
+
+func (a *App) setAuthOne(ctx context.Context, d config.Device, dry, force, disable bool) error {
+	if d.PasswordFile == "" {
+		return fmt.Errorf("password_file is required for set-auth")
+	}
+	pw, err := config.ReadSecret(d.PasswordFile)
+	if err != nil {
+		return err
+	}
+	if pw == "" {
+		return fmt.Errorf("password file is empty")
+	}
+	c, err := a.NewClient(d)
+	if err != nil {
+		return err
+	}
+	info, err := c.Info(ctx)
+	if err != nil {
+		return fmt.Errorf("reach device: %w", err)
+	}
+	if err := info.CheckSupported(); err != nil {
+		return err
+	}
+	switch {
+	case disable && !info.Auth:
+		a.logf("%s: authentication is already disabled", d.Name)
+		return nil
+	case !disable && info.Auth && !force:
+		return fmt.Errorf("authentication is already enabled; use -force to replace the password")
+	}
+	if dry {
+		verb := "enable"
+		if disable {
+			verb = "disable"
+		}
+		a.logf("%s: [dry-run] would %s authentication (user admin, realm %s)", d.Name, verb, info.ID)
+		return nil
+	}
+	ha1 := shelly.HA1(info.ID, pw)
+	if disable {
+		ha1 = ""
+	}
+	// When replacing or disabling, the current password (same file) authenticates the call.
+	if err := c.SetAuth(ctx, info.ID, ha1); err != nil {
+		return err
+	}
+	// Verify: anonymous access must now fail (or succeed after disable), the password must work.
+	anon, _ := a.clientWithoutPassword(d)
+	_, anonErr := anon.EnhancedSecurity(ctx)
+	_, authErr := c.EnhancedSecurity(ctx)
+	switch {
+	case disable && anonErr != nil:
+		return fmt.Errorf("disabled, but anonymous access still fails: %v", anonErr)
+	case !disable && anonErr == nil:
+		return fmt.Errorf("enabled, but anonymous access still works")
+	case !disable && authErr != nil:
+		return fmt.Errorf("enabled, but authenticated access fails: %v (device may now be locked; factory reset recovers it)", authErr)
+	}
+	a.logf("%s: authentication %s and verified", d.Name, map[bool]string{true: "disabled", false: "enabled"}[disable])
+	return nil
+}
+
+func (a *App) clientWithoutPassword(d config.Device) (*shelly.Client, error) {
+	d.PasswordFile = ""
+	return a.NewClient(d)
+}

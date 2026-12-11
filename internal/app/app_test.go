@@ -6,11 +6,14 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/hex"
 	"encoding/json"
 	"encoding/pem"
+	"fmt"
 	"math/big"
 	"net"
 	"net/http"
@@ -43,6 +46,7 @@ type fakeShelly struct {
 	tlsLn     net.Listener
 	tlsSrv    *http.Server
 	rebooted  int
+	ha1       string // set by Shelly.SetAuth; empty means auth disabled
 }
 
 func newFake(t *testing.T) *fakeShelly {
@@ -86,14 +90,33 @@ func (f *fakeShelly) handle(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if r.URL.Path == "/shelly" {
-		json.NewEncoder(w).Encode(map[string]any{"id": "fake", "model": "S4PL", "gen": f.gen, "ver": f.ver})
+		json.NewEncoder(w).Encode(map[string]any{"id": "fake", "model": "S4PL", "gen": f.gen, "ver": f.ver, "auth_en": f.ha1 != ""})
 		return
 	}
 	var req struct {
 		Method string
 		Params map[string]any
+		Auth   *struct {
+			Cnonce   int64
+			Response string
+		}
 	}
 	json.NewDecoder(r.Body).Decode(&req)
+	if f.ha1 != "" {
+		const nonce = int64(42)
+		x := sha256.Sum256([]byte("dummy_method:dummy_uri"))
+		ok := false
+		if req.Auth != nil {
+			y := sha256.Sum256([]byte(fmt.Sprintf("%s:%d:1:%d:auth:%s", f.ha1, nonce, req.Auth.Cnonce, hex.EncodeToString(x[:]))))
+			ok = req.Auth.Response == hex.EncodeToString(y[:])
+		}
+		if !ok {
+			w.WriteHeader(401)
+			msg, _ := json.Marshal(map[string]any{"auth_type": "digest", "nonce": nonce, "nc": 1, "realm": "fake", "algorithm": "SHA-256"})
+			json.NewEncoder(w).Encode(map[string]any{"id": 1, "error": map[string]any{"code": 401, "message": string(msg)}})
+			return
+		}
+	}
 	reply := func(res any) { json.NewEncoder(w).Encode(map[string]any{"id": 1, "result": res}) }
 	put := func(dst *string) {
 		data := req.Params["data"]
@@ -123,6 +146,13 @@ func (f *fakeShelly) handle(w http.ResponseWriter, r *http.Request) {
 	case "Shelly.Reboot":
 		f.rebooted++
 		f.startTLS()
+		reply(nil)
+	case "Shelly.SetAuth":
+		if v, ok := req.Params["ha1"].(string); ok {
+			f.ha1 = v
+		} else {
+			f.ha1 = ""
+		}
 		reply(nil)
 	case "Sys.GetConfig":
 		reply(map[string]any{"device": map[string]any{"enhanced_security": f.es}})
@@ -323,3 +353,46 @@ func (badIssuer) Obtain(context.Context, []string) (*acme.Result, error) {
 }
 
 var _ = shelly.New
+
+func authSetup(t *testing.T, f *fakeShelly, pw string) *App {
+	a, _ := setup(t, f, nil)
+	pf := filepath.Join(t.TempDir(), "pw")
+	os.WriteFile(pf, []byte(pw+"\n"), 0o600)
+	a.Cfg.Devices[0].PasswordFile = pf
+	return a
+}
+
+func TestSetAuthEnableAndVerify(t *testing.T) {
+	f := newFake(t)
+	a := authSetup(t, f, "s3cret")
+	if err := a.SetAuth(context.Background(), "", true, false, false); err != nil || f.ha1 != "" {
+		t.Fatalf("dry-run must not change anything: %v", err)
+	}
+	if err := a.SetAuth(context.Background(), "", false, false, false); err != nil {
+		t.Fatal(err)
+	}
+	if f.ha1 != shelly.HA1("fake", "s3cret") {
+		t.Fatal("auth not stored")
+	}
+	// Existing auth is protected without -force.
+	if err := a.SetAuth(context.Background(), "", false, false, false); err == nil {
+		t.Fatal("must refuse to replace existing auth without force")
+	}
+	// Status-style calls with the password still work through the digest.
+	c, _ := a.NewClient(a.Cfg.Devices[0])
+	if _, err := c.EnhancedSecurity(context.Background()); err != nil {
+		t.Fatalf("authenticated call: %v", err)
+	}
+	// -disable restores anonymous access.
+	if err := a.SetAuth(context.Background(), "", false, false, true); err != nil || f.ha1 != "" {
+		t.Fatalf("disable failed: %v ha1=%q", err, f.ha1)
+	}
+}
+
+func TestSetAuthNeedsPasswordFile(t *testing.T) {
+	f := newFake(t)
+	a, _ := setup(t, f, nil)
+	if err := a.SetAuth(context.Background(), "", false, false, false); err == nil {
+		t.Fatal("password_file must be required")
+	}
+}

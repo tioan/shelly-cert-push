@@ -230,3 +230,16 @@ func (c *Client) EnableEnhancedSecurity(ctx context.Context) (bool, error) {
 	err := c.Call(ctx, "Sys.SetConfig", map[string]any{"config": map[string]any{"device": map[string]any{"enhanced_security": true}}}, &r)
 	return r.RestartRequired, err
 }
+
+// HA1 returns the digest secret SHA-256("admin:<realm>:<password>") that
+// Shelly.SetAuth stores instead of the plain password.
+func HA1(realm, password string) string { return sha("admin:" + realm + ":" + password) }
+
+// SetAuth enables authentication (ha1 != "") or disables it (ha1 == "").
+func (c *Client) SetAuth(ctx context.Context, realm, ha1 string) error {
+	p := map[string]any{"user": "admin", "realm": realm, "ha1": nil}
+	if ha1 != "" {
+		p["ha1"] = ha1
+	}
+	return c.Call(ctx, "Shelly.SetAuth", p, nil)
+}

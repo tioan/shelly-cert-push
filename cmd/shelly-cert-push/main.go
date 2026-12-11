@@ -16,11 +16,13 @@ import (
 	"github.com/tioan/shelly-cert-push/internal/config"
 )
 
-const usage = `usage: shelly-cert-push <status|renew|remove> -config FILE [-device NAME] [-dry-run] [-force]
+const usage = `usage: shelly-cert-push <status|renew|remove|set-auth> -config FILE [-device NAME] [-dry-run] [-force]
 
   status   read-only: firmware, certificate expiry and fingerprint per device
   renew    obtain and push a certificate to devices below the renewal threshold
   remove   delete certificate and key from the device and reboot (back to HTTP)
+  set-auth enable device authentication (user admin) with the password from the device password_file;
+           refuses if already enabled unless -force; -disable removes it
 `
 
 func main() {
@@ -33,7 +35,8 @@ func main() {
 	cfgPath := fs.String("config", "", "path to config file (TOML)")
 	device := fs.String("device", "", "limit to one device by name")
 	dry := fs.Bool("dry-run", false, "show what would be done, change nothing (renew, remove)")
-	force := fs.Bool("force", false, "renew even if the certificate is not due (renew)")
+	force := fs.Bool("force", false, "renew even if not due (renew); replace existing auth (set-auth)")
+	disable := fs.Bool("disable", false, "remove authentication instead of enabling it (set-auth)")
 	_ = fs.Parse(os.Args[2:])
 	if *cfgPath == "" {
 		fmt.Fprint(os.Stderr, usage)
@@ -68,6 +71,8 @@ func main() {
 		err = a.Renew(ctx, *device, *dry, *force)
 	case "remove":
 		err = a.Remove(ctx, *device, *dry)
+	case "set-auth":
+		err = a.SetAuth(ctx, *device, *dry, *force, *disable)
 	default:
 		fmt.Fprint(os.Stderr, usage)
 		os.Exit(2)
