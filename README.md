@@ -7,8 +7,12 @@ The devices have no ACME client, so `shelly-cert-push` obtains a certificate
 through an existing ACME DNS-01 helper and uploads it over their RPC API,
 renewing only when needed.
 
-Status: **early (0.1)**. Tested against a fake device and a fake ACME server
-(pebble). Not yet verified on real hardware; see "Caveats".
+Status: **early (0.1)**. Unit tests run against a fake device and a fake ACME
+server (pebble), and the NixOS module has a VM test. `status`, `renew` and
+`remove` have been used on a real Shelly Power Strip 4 Gen4 (firmware 2.2.0)
+with Let's Encrypt, including renewal through the NixOS timer. `set-auth` and
+`enhanced_security` have only been tested against the fake device so far; see
+"Caveats".
 
 ## How it works
 
@@ -67,6 +71,12 @@ Metrics (`metrics.textfile_path`) are written in Prometheus textfile format:
   fingerprint after reboot and fails; `remove` restores a clean state.
 - Upload chunk limits, supported TLS versions and cipher suites are not
   documented by the vendor. The default chunk size is conservative (1024 bytes).
+  On the tested device the full chain uploaded fine in 1024-byte chunks and the
+  HTTPS listener offered TLS 1.2 only (ECDHE-ECDSA-AES128-GCM-SHA256).
+- Propagation of the DNS-01 TXT record can take a few minutes with some
+  providers; `acme.propagation_timeout` defaults to 5 minutes.
+- The ACME account is stored per `account_dir`; use a separate directory for a
+  different CA (for example staging versus production).
 - Whether every renewal needs a reboot is inferred, so the tool always reboots.
 - The private key must be unencrypted PEM; the device stores it in plain form.
   Use a dedicated ACME account and limit what the DNS proxy account may publish.
@@ -75,7 +85,7 @@ Metrics (`metrics.textfile_path`) are written in Prometheus textfile format:
 
 ```nix
 {
-  inputs.shelly-cert-push.url = "github:OWNER/shelly-cert-push";
+  inputs.shelly-cert-push.url = "github:tioan/shelly-cert-push";
   # in a NixOS configuration:
   imports = [ inputs.shelly-cert-push.nixosModules.default ];
   services.shelly-cert-push = {
