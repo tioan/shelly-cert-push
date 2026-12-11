@@ -10,9 +10,9 @@ renewing only when needed.
 Status: **early (0.1)**. Unit tests run against a fake device and a fake ACME
 server (pebble), and the NixOS module has a VM test. `status`, `renew` and
 `remove` have been used on a real Shelly Power Strip 4 Gen4 (firmware 2.2.0)
-with Let's Encrypt, including renewal through the NixOS timer. `set-auth` and
-`enhanced_security` have only been tested against the fake device so far; see
-"Caveats".
+with Let's Encrypt, including renewal through the NixOS timer, and `set-auth`
+(enable, verify, disable) has been run on the same device. `enhanced_security`
+has only been tested against the fake device so far; see "Caveats".
 
 ## How it works
 
@@ -51,6 +51,8 @@ shelly-cert-push set-auth -config FILE [-device NAME] [-dry-run] [-force] [-disa
   works, and `-disable` removes authentication again. Never run by the timer.
   Lost passwords can only be recovered by a factory reset, and other clients
   (e.g. Home Assistant) need the new password.
+- Authentication is standard HTTP Digest (RFC 7616, SHA-256) with the
+  challenge in the `WWW-Authenticate` header, as sent by Gen2+ firmware 2.2.0.
 - `-dry-run` changes nothing and never contacts the CA.
 
 See [`examples/config.toml`](examples/config.toml) for all options.

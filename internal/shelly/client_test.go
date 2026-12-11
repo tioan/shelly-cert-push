@@ -14,33 +14,39 @@ import (
 
 func h(s string) string { x := sha256.Sum256([]byte(s)); return hex.EncodeToString(x[:]) }
 
-// authServer mimics a device with authentication enabled: it answers 401 with
-// a challenge in the error message and verifies the digest independently of
-// the client implementation, following the vendor's documented scheme.
+// authServer mimics a device with authentication enabled, as seen on real
+// firmware 2.2.0: 401 with a `WWW-Authenticate: Digest ... algorithm=SHA-256`
+// header and an empty body. It verifies the Authorization header independently
+// of the client implementation (RFC 7616).
 func authServer(password string, calls *int) *httptest.Server {
-	const realm, nonce = "shellyfake-1", int64(1700000000)
+	const realm, nonce = "shellyfake-1", "5TtJQ03UvUuGahxr+AM9eBsg=="
 	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var req struct {
-			Method string
-			Auth   *struct {
-				Realm, Username, Response, Algorithm string
-				Nonce, Cnonce                        int64
-			}
-		}
-		json.NewDecoder(r.Body).Decode(&req)
 		deny := func() {
+			w.Header().Set("WWW-Authenticate", fmt.Sprintf(`Digest qop="auth", realm="%s", nonce="%s", algorithm=SHA-256`, realm, nonce))
 			w.WriteHeader(http.StatusUnauthorized)
-			msg, _ := json.Marshal(map[string]any{"auth_type": "digest", "nonce": nonce, "nc": 1, "realm": realm, "algorithm": "SHA-256"})
-			json.NewEncoder(w).Encode(map[string]any{"id": 1, "error": map[string]any{"code": 401, "message": string(msg)}})
 		}
-		a := req.Auth
-		if a == nil {
+		a := r.Header.Get("Authorization")
+		if a == "" {
 			deny()
 			return
 		}
+		get := func(k string) string {
+			i := strings.Index(a, k+"=")
+			if i < 0 {
+				return ""
+			}
+			v := a[i+len(k)+1:]
+			if strings.HasPrefix(v, `"`) {
+				v = v[1:]
+				return v[:strings.Index(v, `"`)]
+			}
+			v, _, _ = strings.Cut(v, ",")
+			return v
+		}
 		ha1 := h("admin:" + realm + ":" + password)
-		want := h(fmt.Sprintf("%s:%d:1:%d:auth:%s", ha1, nonce, a.Cnonce, h("dummy_method:dummy_uri")))
-		if a.Username != "admin" || a.Realm != realm || a.Nonce != nonce || a.Algorithm != "SHA-256" || a.Response != want {
+		want := h(strings.Join([]string{ha1, nonce, get("nc"), get("cnonce"), "auth", h("POST:/rpc")}, ":"))
+		if get("username") != "admin" || get("realm") != realm || get("nonce") != nonce || get("qop") != "auth" ||
+			get("uri") != "/rpc" || get("response") != want {
 			deny()
 			return
 		}

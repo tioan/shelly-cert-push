@@ -4,6 +4,7 @@ package shelly
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"crypto/tls"
 	"encoding/hex"
@@ -96,61 +97,41 @@ type RPCError struct {
 func (e *RPCError) Error() string { return fmt.Sprintf("rpc error %d: %s", e.Code, e.Message) }
 
 type rpcReq struct {
-	ID     int            `json:"id"`
-	Src    string         `json:"src,omitempty"`
-	Method string         `json:"method"`
-	Params any            `json:"params,omitempty"`
-	Auth   map[string]any `json:"auth,omitempty"`
+	ID     int    `json:"id"`
+	Src    string `json:"src,omitempty"`
+	Method string `json:"method"`
+	Params any    `json:"params,omitempty"`
 }
 
 type rpcResp struct {
 	Result json.RawMessage `json:"result"`
 	Error  *RPCError       `json:"error"`
-	Auth   *struct {
-		Realm string `json:"realm"`
-		Nonce int64  `json:"nonce"`
-		Algo  string `json:"algorithm"`
-	} `json:"auth_req"`
 }
 
-// Call performs POST /rpc and decodes the result into out (may be nil).
+// Call performs POST /rpc and decodes the result into out (may be nil). If the
+// device answers 401 with a Digest challenge (RFC 7616, SHA-256, as sent in
+// the WWW-Authenticate header by Gen2+ firmware) and a password is set, the
+// request is repeated once with credentials.
 func (c *Client) Call(ctx context.Context, method string, params, out any) error {
-	return c.call(ctx, method, params, out, nil)
-}
-
-func (c *Client) call(ctx context.Context, method string, params, out any, auth map[string]any) error {
-	body, _ := json.Marshal(rpcReq{ID: 1, Src: "shelly-cert-push", Method: method, Params: params, Auth: auth})
-	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, c.Scheme+"://"+c.Addr+"/rpc", bytes.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
-	resp, err := c.HTTP.Do(req)
+	body, _ := json.Marshal(rpcReq{ID: 1, Src: "shelly-cert-push", Method: method, Params: params})
+	status, raw, challenge, err := c.post(ctx, body, "")
 	if err != nil {
 		return err
 	}
-	defer resp.Body.Close()
-	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-
-	if resp.StatusCode == http.StatusUnauthorized && auth == nil {
-		// Shelly digest auth: the 401 body carries the challenge.
-		var ch struct {
-			Realm string `json:"realm"`
-			Nonce int64  `json:"nonce"`
-		}
-		var env struct {
-			Error struct {
-				Message string `json:"message"`
-			} `json:"error"`
-		}
-		_ = json.Unmarshal(raw, &env)
+	if status == http.StatusUnauthorized {
 		if c.Password == "" {
 			return fmt.Errorf("device requires authentication but no password is configured")
 		}
-		if err := json.Unmarshal([]byte(env.Error.Message), &ch); err != nil {
-			return fmt.Errorf("unparseable auth challenge")
+		authz, err := c.digestHeader(challenge, http.MethodPost, "/rpc")
+		if err != nil {
+			return err
 		}
-		return c.call(ctx, method, params, out, c.digest(ch.Realm, ch.Nonce))
+		if status, raw, _, err = c.post(ctx, body, authz); err != nil {
+			return err
+		}
 	}
-	if resp.StatusCode != 200 {
-		return fmt.Errorf("%s: HTTP %d", method, resp.StatusCode)
+	if status != http.StatusOK {
+		return fmt.Errorf("%s: HTTP %d", method, status)
 	}
 	var r rpcResp
 	if err := json.Unmarshal(raw, &r); err != nil {
@@ -165,14 +146,71 @@ func (c *Client) call(ctx context.Context, method string, params, out any, auth 
 	return nil
 }
 
+func (c *Client) post(ctx context.Context, body []byte, authz string) (int, []byte, string, error) {
+	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, c.Scheme+"://"+c.Addr+"/rpc", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	if authz != "" {
+		req.Header.Set("Authorization", authz)
+	}
+	resp, err := c.HTTP.Do(req)
+	if err != nil {
+		return 0, nil, "", err
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	return resp.StatusCode, raw, resp.Header.Get("WWW-Authenticate"), nil
+}
+
 func sha(s string) string { h := sha256.Sum256([]byte(s)); return hex.EncodeToString(h[:]) }
 
-func (c *Client) digest(realm string, nonce int64) map[string]any {
-	const user, cnonce = "admin", int64(1234567)
-	ha1 := sha(user + ":" + realm + ":" + c.Password)
-	ha2 := sha("dummy_method:dummy_uri")
-	resp := sha(fmt.Sprintf("%s:%d:1:%d:auth:%s", ha1, nonce, cnonce, ha2))
-	return map[string]any{"realm": realm, "username": user, "nonce": nonce, "cnonce": cnonce, "response": resp, "algorithm": "SHA-256"}
+// parseChallenge splits `Digest k="v", k2=v2` into a map.
+func parseChallenge(h string) (map[string]string, error) {
+	rest, ok := strings.CutPrefix(strings.TrimSpace(h), "Digest ")
+	if !ok {
+		return nil, fmt.Errorf("unsupported auth challenge %q", h)
+	}
+	out := map[string]string{}
+	for rest = strings.TrimSpace(rest); rest != ""; rest = strings.TrimLeft(rest, ", ") {
+		k, after, ok := strings.Cut(rest, "=")
+		if !ok {
+			break
+		}
+		k = strings.TrimSpace(k)
+		var v string
+		if strings.HasPrefix(after, `"`) {
+			end := strings.Index(after[1:], `"`)
+			if end < 0 {
+				return nil, fmt.Errorf("malformed auth challenge")
+			}
+			v, rest = after[1:1+end], after[2+end:]
+		} else {
+			v, rest, _ = strings.Cut(after, ",")
+		}
+		out[strings.ToLower(k)] = v
+	}
+	return out, nil
+}
+
+// digestHeader answers a Digest challenge (SHA-256, qop=auth, user "admin").
+func (c *Client) digestHeader(challenge, method, uri string) (string, error) {
+	ch, err := parseChallenge(challenge)
+	if err != nil {
+		return "", err
+	}
+	if a := ch["algorithm"]; a != "" && !strings.EqualFold(a, "SHA-256") {
+		return "", fmt.Errorf("unsupported digest algorithm %q", a)
+	}
+	var cn [8]byte
+	if _, err := rand.Read(cn[:]); err != nil {
+		return "", err
+	}
+	const user, nc = "admin", "00000001"
+	cnonce := hex.EncodeToString(cn[:])
+	ha1 := sha(user + ":" + ch["realm"] + ":" + c.Password)
+	ha2 := sha(method + ":" + uri)
+	resp := sha(strings.Join([]string{ha1, ch["nonce"], nc, cnonce, "auth", ha2}, ":"))
+	return fmt.Sprintf(`Digest username="%s", realm="%s", nonce="%s", uri="%s", algorithm=SHA-256, qop=auth, nc=%s, cnonce="%s", response="%s"`,
+		user, ch["realm"], ch["nonce"], uri, nc, cnonce, resp), nil
 }
 
 // RestartRequired is the common response of config-changing methods.

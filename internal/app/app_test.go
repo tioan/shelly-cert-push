@@ -13,7 +13,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"encoding/pem"
-	"fmt"
 	"math/big"
 	"net"
 	"net/http"
@@ -96,24 +95,33 @@ func (f *fakeShelly) handle(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Method string
 		Params map[string]any
-		Auth   *struct {
-			Cnonce   int64
-			Response string
-		}
 	}
 	json.NewDecoder(r.Body).Decode(&req)
 	if f.ha1 != "" {
-		const nonce = int64(42)
-		x := sha256.Sum256([]byte("dummy_method:dummy_uri"))
+		// Same shape as real firmware: Digest challenge in a header, empty body.
+		const nonce = "bm9uY2U="
 		ok := false
-		if req.Auth != nil {
-			y := sha256.Sum256([]byte(fmt.Sprintf("%s:%d:1:%d:auth:%s", f.ha1, nonce, req.Auth.Cnonce, hex.EncodeToString(x[:]))))
-			ok = req.Auth.Response == hex.EncodeToString(y[:])
+		if a := r.Header.Get("Authorization"); a != "" {
+			get := func(k string) string {
+				i := strings.Index(a, k+"=")
+				if i < 0 {
+					return ""
+				}
+				v := a[i+len(k)+1:]
+				if strings.HasPrefix(v, `"`) {
+					v = v[1:]
+					return v[:strings.Index(v, `"`)]
+				}
+				v, _, _ = strings.Cut(v, ",")
+				return v
+			}
+			x := sha256.Sum256([]byte("POST:/rpc"))
+			y := sha256.Sum256([]byte(strings.Join([]string{f.ha1, nonce, get("nc"), get("cnonce"), "auth", hex.EncodeToString(x[:])}, ":")))
+			ok = get("nonce") == nonce && get("response") == hex.EncodeToString(y[:])
 		}
 		if !ok {
+			w.Header().Set("WWW-Authenticate", `Digest qop="auth", realm="fake", nonce="`+nonce+`", algorithm=SHA-256`)
 			w.WriteHeader(401)
-			msg, _ := json.Marshal(map[string]any{"auth_type": "digest", "nonce": nonce, "nc": 1, "realm": "fake", "algorithm": "SHA-256"})
-			json.NewEncoder(w).Encode(map[string]any{"id": 1, "error": map[string]any{"code": 401, "message": string(msg)}})
 			return
 		}
 	}
