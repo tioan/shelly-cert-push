@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 )
@@ -42,6 +43,23 @@ func New(addr, password string) *Client {
 	}
 }
 
+// followHTTPS handles the redirect devices send for plain HTTP once
+// enhanced_security is on (307 to https://<host>/). If resp is such a redirect
+// the client switches to https for all further requests and reports true.
+// Certificate verification stays off here (see New); what the device serves is
+// checked separately in package certs.
+func (c *Client) followHTTPS(resp *http.Response) bool {
+	if resp.StatusCode < 300 || resp.StatusCode > 399 || c.Scheme == "https" {
+		return false
+	}
+	u, err := url.Parse(resp.Header.Get("Location"))
+	if err != nil || u.Scheme != "https" || u.Host == "" {
+		return false
+	}
+	c.Scheme, c.Addr = "https", u.Host
+	return true
+}
+
 // Info is the subset of GET /shelly we use.
 type Info struct {
 	ID    string `json:"id"`
@@ -53,10 +71,18 @@ type Info struct {
 
 // Info reads /shelly (unauthenticated by design).
 func (c *Client) Info(ctx context.Context) (*Info, error) {
-	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, c.Scheme+"://"+c.Addr+"/shelly", nil)
-	resp, err := c.HTTP.Do(req)
-	if err != nil {
-		return nil, err
+	var resp *http.Response
+	for try := 0; ; try++ {
+		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, c.Scheme+"://"+c.Addr+"/shelly", nil)
+		var err error
+		if resp, err = c.HTTP.Do(req); err != nil {
+			return nil, err
+		}
+		if try == 0 && c.followHTTPS(resp) {
+			resp.Body.Close()
+			continue
+		}
+		break
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != 200 {
@@ -147,14 +173,22 @@ func (c *Client) Call(ctx context.Context, method string, params, out any) error
 }
 
 func (c *Client) post(ctx context.Context, body []byte, authz string) (int, []byte, string, error) {
-	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, c.Scheme+"://"+c.Addr+"/rpc", bytes.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
-	if authz != "" {
-		req.Header.Set("Authorization", authz)
-	}
-	resp, err := c.HTTP.Do(req)
-	if err != nil {
-		return 0, nil, "", err
+	var resp *http.Response
+	for try := 0; ; try++ {
+		req, _ := http.NewRequestWithContext(ctx, http.MethodPost, c.Scheme+"://"+c.Addr+"/rpc", bytes.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		if authz != "" {
+			req.Header.Set("Authorization", authz)
+		}
+		var err error
+		if resp, err = c.HTTP.Do(req); err != nil {
+			return 0, nil, "", err
+		}
+		if try == 0 && c.followHTTPS(resp) {
+			resp.Body.Close()
+			continue
+		}
+		break
 	}
 	defer resp.Body.Close()
 	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))

@@ -83,3 +83,31 @@ func TestCheckSupported(t *testing.T) {
 		}
 	}
 }
+
+// With enhanced_security on, plain HTTP answers 307 to https. The client must
+// follow once, switch to https and keep working (Info and RPC).
+func TestFollowsHTTPSRedirect(t *testing.T) {
+	tlsSrv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/shelly" {
+			json.NewEncoder(w).Encode(map[string]any{"id": "fake", "gen": 4, "ver": "2.2.0"})
+			return
+		}
+		json.NewEncoder(w).Encode(map[string]any{"id": 1, "result": map[string]any{"device": map[string]any{"enhanced_security": true}}})
+	}))
+	defer tlsSrv.Close()
+	plain := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, tlsSrv.URL+r.URL.Path, http.StatusTemporaryRedirect)
+	}))
+	defer plain.Close()
+
+	c := New(strings.TrimPrefix(plain.URL, "http://"), "")
+	info, err := c.Info(context.Background())
+	if err != nil || info.Ver != "2.2.0" || c.Scheme != "https" {
+		t.Fatalf("info: %+v err=%v scheme=%s", info, err, c.Scheme)
+	}
+	// A fresh client reaches RPC through the redirect as well.
+	c2 := New(strings.TrimPrefix(plain.URL, "http://"), "")
+	if on, err := c2.EnhancedSecurity(context.Background()); err != nil || !on {
+		t.Fatalf("rpc via redirect: on=%v err=%v", on, err)
+	}
+}

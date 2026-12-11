@@ -72,7 +72,9 @@ Metrics (`metrics.textfile_path`) are written in Prometheus textfile format:
   `307` with `Location: https://<Host header>/`: the redirect follows the name
   the client used, so a client that reaches the device by IP is sent to
   `https://<ip>/`, which does not match the certificate. Use the certificate's
-  name. Home Assistant's Shelly integration stayed connected through the change
+  name. The tool itself follows this redirect (it switches to https for RPC
+  and `/shelly`; certificate checks of the RPC connection are off, what the
+  device serves is checked separately). Home Assistant's Shelly integration stayed connected through the change
   in this one test.
 - A certificate/key pair that does not match makes the device silently skip the
   HTTPS listener and keep serving HTTP. The tool detects this by verifying the
