@@ -25,7 +25,7 @@ password_file = "$CREDENTIALS_DIRECTORY/one"
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.Renew.Threshold.Duration != 30*24*time.Hour || c.Renew.ChunkSize != 1024 || c.Renew.EnhancedSecurity {
+	if c.Renew.Threshold.Duration != 30*24*time.Hour || c.Renew.ChunkSize != 1024 || c.ACME.Propagation.Duration != 5*time.Minute || c.Renew.EnhancedSecurity {
 		t.Fatalf("bad defaults: %+v", c.Renew)
 	}
 	if c.Devices[0].PasswordFile != "/run/creds/one" || c.ACME.PasswordFile != "/run/creds/httpreq-password" {

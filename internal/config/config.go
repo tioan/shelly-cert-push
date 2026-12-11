@@ -76,6 +76,11 @@ func Load(path string) (*Config, error) {
 	if c.Renew.Threshold.Duration == 0 {
 		c.Renew.Threshold.Duration = 30 * 24 * time.Hour
 	}
+	// deSEC and similar providers can need more than lego's 60 s default until
+	// every authoritative server serves the TXT record (seen in practice).
+	if c.ACME.Propagation.Duration == 0 {
+		c.ACME.Propagation.Duration = 5 * time.Minute
+	}
 	if c.Renew.ChunkSize == 0 {
 		c.Renew.ChunkSize = 1024
 	}
