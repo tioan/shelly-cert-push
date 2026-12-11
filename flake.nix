@@ -51,7 +51,10 @@
         };
       });
 
-      checks = forAll (pkgs: {
+      checks = forAll (pkgs: nixpkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
+        # Starts the module's service and timer in a VM against a fake device.
+        vm = import ./nix/tests/vm.nix { inherit self pkgs; };
+      } // {
         # Unit tests with the fake Shelly device plus a real ACME DNS-01 flow
         # against pebble (the package build runs `go test` with these set).
         default = (mkPackage pkgs).overrideAttrs (old: {

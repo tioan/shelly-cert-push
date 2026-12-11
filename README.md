@@ -92,6 +92,8 @@ Metrics (`metrics.textfile_path`) are written in Prometheus textfile format:
 The module runs a hardened one-shot service from a systemd timer (`interval`,
 default daily). Further secrets (for example device passwords) go in
 `extraCredentials` and are referenced as `$CREDENTIALS_DIRECTORY/<name>`.
+The ACME account lives in the unit's state directory (`$STATE_DIRECTORY`, i.e.
+`/var/lib/private/shelly-cert-push`); `metrics.textfile_path` may point there too.
 
 ## Development
 
@@ -99,6 +101,7 @@ default daily). Further secrets (for example device passwords) go in
 nix develop        # go, gopls, pebble
 go test ./...      # unit tests with a fake Shelly; pebble test skips without env
 nix flake check    # also runs the ACME flow against pebble and evaluates the module
+                   # on Linux it additionally boots a VM test of the NixOS module (checks.<system>.vm)
 ```
 
 Layout:

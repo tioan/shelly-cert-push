@@ -113,7 +113,18 @@ in
         MemoryDenyWriteExecute = true;
         CapabilityBoundingSet = "";
         SystemCallArchitectures = "native";
-        SystemCallFilter = [ "@system-service" ];
+        SystemCallFilter = [
+          "@system-service"
+          "~@privileged"
+          "~@resources"
+        ];
+        ProtectClock = true;
+        ProtectHostname = true;
+        ProtectProc = "invisible";
+        ProcSubset = "pid";
+        RestrictSUIDSGID = true;
+        RemoveIPC = true;
+        UMask = "0077";
       };
     };
 
